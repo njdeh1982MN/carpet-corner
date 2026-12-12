@@ -76,6 +76,7 @@ td.act{white-space:nowrap;text-align:right}
 #sales h2{font-size:15px;color:var(--muted);margin:0 0 8px}
 .srow{font-size:13px;padding:6px 0;border-top:1px solid var(--border)}
 .srow span{display:block;color:var(--muted);font-size:12px}
+.salesbox{margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg);font-weight:700;font-size:17px;display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -114,6 +115,7 @@ td.act{white-space:nowrap;text-align:right}
   </div>
 
   <button id="go" type="button">Go</button>
+  <div id="salesBox" class="salesbox" hidden><span id="salesTxt"></span><button id="salesEdit" class="mini" hidden>Edit</button></div>
   <div id="result" role="status"></div>
   <div id="sales"></div>
   </div>
@@ -174,7 +176,11 @@ var appEl=document.getElementById('app'), loginEl=document.getElementById('login
     barMsg=document.getElementById('barmsg'), seedBtn=document.getElementById('seedBtn'),
     outBtn=document.getElementById('outBtn'), salesEl=document.getElementById('sales');
 if(CONFIGURED) appEl.hidden=true;
-function canEdit(){ return LIVE && !!me; }
+var salesBox=document.getElementById('salesBox'), salesTxt=document.getElementById('salesTxt'), salesEdit=document.getElementById('salesEdit');
+function monthKey(){ var n=new Date(); return n.getFullYear()+'-'+('0'+(n.getMonth()+1)).slice(-2); }
+function fmtAMD(n){ return Number(n).toLocaleString('en-US')+' AMD'; }
+function isEditor(){ var L=window.EDITORS; return !!me && (!L || L.map(function(x){return x.toLowerCase();}).indexOf((me.email||'').toLowerCase())>-1); }
+function canEdit(){ return LIVE && isEditor(); }
 function actCell(r){
   if(!canEdit()||!r[6]||r[1]===null) return '';
   var id=esc(r[6]);
@@ -188,37 +194,65 @@ function startSync(){
   unsubs.push(db.collection('stock').onSnapshot(function(snap){
     var inv={};
     snap.forEach(function(d){ var x=d.data(); (inv[x.brand]=inv[x.brand]||[]).push([x.code,x.size||null,x.stock,x.sold==null?null:x.sold,x.bought==null?null:x.bought,x.color||'',d.id]); });
-    INVENTORY=inv; seedBtn.hidden=snap.size>0;
-    barMsg.textContent='● Live · '+(me?me.email:''); fillCodes(); if(searched) search();
+    INVENTORY=inv; seedBtn.hidden=snap.size>0||!canEdit();
+    barMsg.textContent='● Live · '+(me?me.email:'')+(canEdit()?'':' · view only'); fillCodes(); if(searched) search();
   },function(e){ barMsg.textContent='Database error: '+e.message; }));
+  unsubs.push(db.collection('meta').doc('monthly').onSnapshot(function(d){
+    var md=d.exists?d.data():null;
+    if(!md&&canEdit()){ db.collection('meta').doc('monthly').set({month:monthKey(),amount:5743000}); return; }
+    var amt=(md&&md.month===monthKey())?md.amount:0;
+    salesBox.hidden=false;
+    salesTxt.textContent=new Date().toLocaleString('en-US',{month:'long'})+' sell : '+fmtAMD(amt||0);
+    salesEdit.hidden=!canEdit();
+  },function(){ salesBox.hidden=true; }));
   unsubs.push(db.collection('sales').orderBy('at','desc').limit(15).onSnapshot(function(snap){
     var h='';
     snap.forEach(function(d){
       var x=d.data(), t=x.at&&x.at.toDate?x.at.toDate():null, sale=x.type==='sale';
       h+='<div class="srow"><b class="'+(sale?'out':'ok')+'">'+(sale?'Sold':'Added')+'</b> '+esc(x.brand)+' '+esc(x.code)+(x.color?' '+esc(x.color):'')+' · '+esc(x.size)+
-         '<span>'+(t?t.toLocaleString([],{dateStyle:'short',timeStyle:'short'}):'')+' · '+esc((x.by||'').split('@')[0])+'</span></div>';
+         '<span>'+(t?t.toLocaleString([],{dateStyle:'short',timeStyle:'short'}):'')+' · '+esc((x.by||'').split('@')[0])+(x.amount?' · '+fmtAMD(x.amount):'')+'</span></div>';
     });
     salesEl.innerHTML=h?'<h2>Recent activity</h2>'+h:'';
   }));
 }
-function change(id,d,btn){
+function change(id,d,btn,amount){
   btn.disabled=true;
-  var ref=db.collection('stock').doc(id);
-  db.runTransaction(function(tx){
-    return tx.get(ref).then(function(s){
+  var ref=db.collection('stock').doc(id), mref=db.collection('meta').doc('monthly');
+  return db.runTransaction(function(tx){
+    return Promise.all([tx.get(ref),tx.get(mref)]).then(function(r){
+      var s=r[0], m=r[1];
       if(!s.exists) throw new Error('Item not found');
       var x=s.data(); if(x.stock+d<0) throw new Error('No stock left');
       var u={stock:x.stock+d};
       if(d<0&&x.sold!=null) u.sold=x.sold+1;
       if(d>0&&x.bought!=null) u.bought=x.bought+1;
       tx.update(ref,u);
-      tx.set(db.collection('sales').doc(),{stockId:id,brand:x.brand,code:x.code,color:x.color||'',size:x.size,qty:1,type:d<0?'sale':'add',by:me.email,at:firebase.firestore.FieldValue.serverTimestamp()});
+      var log={stockId:id,brand:x.brand,code:x.code,color:x.color||'',size:x.size,qty:1,type:d<0?'sale':'add',by:me.email,at:firebase.firestore.FieldValue.serverTimestamp()};
+      if(d<0&&amount>0){
+        log.amount=amount;
+        var md=m.exists?m.data():{}, base=(md.month===monthKey())?(md.amount||0):0;
+        tx.set(mref,{month:monthKey(),amount:base+amount});
+      }
+      tx.set(db.collection('sales').doc(),log);
     });
   }).catch(function(e){ btn.disabled=false; alert(e.message); });
 }
 out.addEventListener('click',function(e){
   var t=e.target.closest&&e.target.closest('button.mini'); if(!t||!canEdit()) return;
-  change(t.dataset.id, t.classList.contains('sell')?-1:1, t);
+  var sell=t.classList.contains('sell'), amount=0;
+  if(sell){
+    var p=prompt('Sale price in AMD (leave empty to skip):','');
+    if(p===null) return;
+    p=p.replace(/[,\s]/g,'');
+    if(p!==''){ amount=Number(p); if(!(amount>0)){ alert('Please enter a valid number.'); return; } }
+  }
+  change(t.dataset.id, sell?-1:1, t, amount);
+});
+salesEdit.addEventListener('click',function(){
+  var p=prompt("Set this month's total sales (AMD):",''); if(p===null) return;
+  p=p.replace(/[,\s]/g,''); var n=Number(p);
+  if(p===''||!(n>=0)){ alert('Please enter a valid number.'); return; }
+  db.collection('meta').doc('monthly').set({month:monthKey(),amount:n}).catch(function(e){ alert(e.message); });
 });
 seedBtn.addEventListener('click',function(){
   if(!confirm('Upload the built-in inventory to the shared database? Do this only once.')) return;
@@ -248,7 +282,7 @@ outBtn.addEventListener('click',function(){ auth.signOut(); });
   auth.onAuthStateChanged(function(u){
     me=u;
     if(u){ loginEl.hidden=true; appEl.hidden=false; outBtn.hidden=false; startSync(); }
-    else { stopSync(); INVENTORY=SEED; out.innerHTML=''; salesEl.innerHTML=''; searched=false; appEl.hidden=true; loginEl.hidden=false; outBtn.hidden=true; seedBtn.hidden=true; barMsg.textContent=''; }
+    else { stopSync(); INVENTORY=SEED; out.innerHTML=''; salesEl.innerHTML=''; searched=false; salesBox.hidden=true; appEl.hidden=true; loginEl.hidden=false; outBtn.hidden=true; seedBtn.hidden=true; barMsg.textContent=''; }
   });
 })();
 </script>
