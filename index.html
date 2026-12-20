@@ -100,6 +100,8 @@ body.ny .card{border-color:#d4a64a;box-shadow:0 0 0 2px rgba(212,166,74,.28),0 8
 .rbar{height:6px;background:var(--border);border-radius:4px;margin-top:5px;overflow:hidden}
 .rbar i{display:block;height:100%;background:var(--accent)}
 .rtotal{padding:8px 12px 10px;font-size:13px;color:var(--muted);border-top:1px solid var(--border)}
+.zerobox{border-color:#c0392b;background:rgba(192,57,43,.1)}
+.zerobox .lowitem b{color:#c0392b}
 </style>
 </head>
 <body>
@@ -141,6 +143,7 @@ body.ny .card{border-color:#d4a64a;box-shadow:0 0 0 2px rgba(212,166,74,.28),0 8
   <button id="go" type="button">Go</button>
   <div id="salesBox" class="salesbox" hidden><span id="salesTxt"></span><button id="salesEdit" class="mini" hidden>Edit</button></div>
   <div id="lowBox" class="lowbox" hidden><button id="lowToggle" type="button" class="lowhead"></button><div id="lowList" class="lowlist" hidden></div></div>
+  <div id="zeroBox" class="lowbox zerobox" hidden><button id="zeroToggle" type="button" class="lowhead"></button><div id="zeroList" class="lowlist" hidden></div></div>
   <div id="repBox" class="repbox" hidden><button id="repToggle" type="button" class="lowhead"></button><div id="repBody" hidden><div class="repnav"><button id="repPrev" class="mini" type="button">‹</button><span id="repMonth"></span><button id="repNext" class="mini" type="button">›</button></div><div id="repRows"></div></div></div>
   <div id="result" role="status"></div>
   <div id="sales"></div>
@@ -220,8 +223,39 @@ function renderLow(){
       html+='<div class="lowitem" data-b="'+esc(b)+'" data-c="'+esc(x.code)+'"><span>'+esc(x.code)+(x.color?' · '+esc(x.color):'')+' <small>('+esc(x.sizes.join(', '))+')</small></span><b>'+x.total+'</b></div>';
     });
   });
-  lowList.innerHTML=html; lowBox.hidden=!lowN; lowLabel();
+  lowList.innerHTML=html; lowBox.hidden=!lowN; lowLabel(); renderOut();
 }
+var zeroN=0, zeroBox=document.getElementById('zeroBox'), zeroToggle=document.getElementById('zeroToggle'), zeroList=document.getElementById('zeroList');
+function zeroLabel(){ zeroToggle.textContent='⛔ Out of stock ('+zeroN+') '+(zeroList.hidden?'▾':'▴'); }
+function renderOut(){
+  var brands=Array.prototype.map.call(carpetEl.options,function(o){return o.value;}).filter(Boolean), h='';
+  zeroN=0;
+  brands.forEach(function(b){
+    var rows=INVENTORY[b]; if(!rows) return;
+    var g={}, order=[];
+    rows.forEach(function(r){
+      var k=r[0]+'|'+(r[5]||'');
+      if(!g[k]){ g[k]={code:r[0],color:r[5]||'',total:0,sizes:[]}; order.push(k); }
+      g[k].total+=(r[1]!==null?r[2]:0);
+      if(r[1]!==null) g[k].sizes.push(r[1]);
+    });
+    order.sort(function(a,c){ var x=g[a],y=g[c]; return x.code.localeCompare(y.code,undefined,{numeric:true})||x.color.localeCompare(y.color); });
+    var items=order.filter(function(k){ return g[k].total<1; });
+    if(!items.length) return;
+    h+='<div class="lowbrand">'+esc(b)+'</div>';
+    items.forEach(function(k){
+      var x=g[k]; zeroN++;
+      h+='<div class="lowitem" data-b="'+esc(b)+'" data-c="'+esc(x.code)+'"><span>'+esc(x.code)+(x.color?' · '+esc(x.color):'')+(x.sizes.length?' <small>('+esc(x.sizes.join(', '))+')</small>':'')+'</span><b>0</b></div>';
+    });
+  });
+  zeroList.innerHTML=h; zeroBox.hidden=!zeroN; zeroLabel();
+}
+zeroToggle.addEventListener('click',function(){ zeroList.hidden=!zeroList.hidden; zeroLabel(); });
+zeroList.addEventListener('click',function(e){
+  var it=e.target.closest&&e.target.closest('.lowitem'); if(!it) return;
+  carpetEl.value=it.dataset.b; fillCodes(); codeEl.value=it.dataset.c; search();
+  out.scrollIntoView({behavior:'smooth',block:'start'});
+});
 lowToggle.addEventListener('click',function(){ lowList.hidden=!lowList.hidden; lowLabel(); });
 lowList.addEventListener('click',function(e){
   var it=e.target.closest&&e.target.closest('.lowitem'); if(!it) return;
