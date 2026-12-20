@@ -101,6 +101,13 @@ body.ny .card{border-color:#d4a64a;box-shadow:0 0 0 2px rgba(212,166,74,.28),0 8
 .scanwrap::after{content:"";position:absolute;left:50%;top:42%;width:62vmin;height:62vmin;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.85);border-radius:16px;pointer-events:none}
 .scanwrap video{flex:1;width:100%;object-fit:cover;min-height:0}
 .scanbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));color:#fff;background:rgba(0,0,0,.75);font-size:15px;position:relative;z-index:2}
+.catbtn{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:10px;z-index:60;width:auto;padding:8px 13px;font-size:14px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.catpanel{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));left:10px;z-index:61;min-width:230px;max-width:calc(100vw - 20px);max-height:70vh;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.28);text-align:left}
+.catpanel h3{margin:6px 12px 4px;font-size:12px;color:var(--muted);font-weight:600}
+.catitem{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:8px;color:var(--text);text-decoration:none;font-size:15px}
+.catitem:active{background:var(--bg)}
+.catitem span{color:var(--muted);font-size:12px}
+.catitem.na{opacity:.5;pointer-events:none}
 </style>
 </head>
 <body>
@@ -111,6 +118,8 @@ body.ny .card{border-color:#d4a64a;box-shadow:0 0 0 2px rgba(212,166,74,.28),0 8
   <div id="nybanner" class="nybanner" hidden>🎄 Happy New Year 2027 🎄<small>Շնորհավոր Նոր Տարի · سال نو مبارک</small></div>
   <div id="bar"><span id="barmsg">Loading…</span></div>
   <div id="app">
+  <button id="catBtn" type="button" class="catbtn" aria-label="Supplier catalogs">📄 Catalogs</button>
+  <div id="catPanel" class="catpanel" hidden></div>
 
   <p class="prompt">Please select your carpet</p>
   <div class="field">
@@ -140,6 +149,7 @@ body.ny .card{border-color:#d4a64a;box-shadow:0 0 0 2px rgba(212,166,74,.28),0 8
 </main>
 
 <script src="firebase-config.js"></script>
+<script src="catalogs.js"></script>
 <script>
 
 var INVENTORY = {};
@@ -251,6 +261,26 @@ async function openScan(){
   },200);
 }
 document.getElementById('scanBtn').addEventListener('click',openScan);
+
+/* ---------- Supplier catalogs (PDF) ---------- */
+(function(){
+  var list=window.CATALOGS||[], btn=document.getElementById('catBtn'), panel=document.getElementById('catPanel');
+  if(!btn||!panel) return;
+  if(!list.length){ btn.hidden=true; return; }
+  var built=false;
+  function build(){
+    var h='<h3>Supplier catalogs</h3>';
+    list.forEach(function(c,i){ h+='<a class="catitem" id="cat'+i+'" href="'+esc(c.file)+'" target="_blank" rel="noopener">'+esc(c.name)+'<span>PDF</span></a>'; });
+    panel.innerHTML=h;
+    list.forEach(function(c,i){
+      fetch(c.file,{method:'HEAD',cache:'no-store'}).then(function(r){
+        if(!r.ok){ var a=document.getElementById('cat'+i); a.classList.add('na'); a.removeAttribute('href'); a.querySelector('span').textContent='not uploaded yet'; }
+      }).catch(function(){});
+    });
+  }
+  btn.addEventListener('click',function(){ panel.hidden=!panel.hidden; if(!panel.hidden&&!built){ built=true; build(); } });
+  document.addEventListener('click',function(e){ if(!panel.hidden&&!panel.contains(e.target)&&!btn.contains(e.target)) panel.hidden=true; });
+})();
 
 /* ---------- Low-stock alert ---------- */
 var LOW=(window.LOW_STOCK>0?window.LOW_STOCK:1), lowN=0;
