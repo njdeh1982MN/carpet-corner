@@ -197,7 +197,7 @@ codeEl.addEventListener('keydown',function(e){ if(e.key==='Enter'){ search(); } 
 if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
 
 /* ---------- Low-stock alert ---------- */
-var LOW=(window.LOW_STOCK>0?window.LOW_STOCK:2), lowN=0;
+var LOW=(window.LOW_STOCK>0?window.LOW_STOCK:1), lowN=0;
 var lowBox=document.getElementById('lowBox'), lowToggle=document.getElementById('lowToggle'), lowList=document.getElementById('lowList');
 function lowLabel(){ lowToggle.textContent='⚠ Low stock ('+lowN+') '+(lowList.hidden?'▾':'▴'); }
 function renderLow(){
