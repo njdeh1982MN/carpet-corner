@@ -102,6 +102,13 @@ body.ny .card{border-color:#d4a64a;box-shadow:0 0 0 2px rgba(212,166,74,.28),0 8
 .rtotal{padding:8px 12px 10px;font-size:13px;color:var(--muted);border-top:1px solid var(--border)}
 .zerobox{border-color:#c0392b;background:rgba(192,57,43,.1)}
 .zerobox .lowitem b{color:#c0392b}
+.codewrap{display:flex;gap:8px}
+.codewrap input{flex:1;min-width:0}
+.scanbtn{width:auto;padding:0 14px;font-size:22px;line-height:1;border-radius:10px}
+.scanwrap{position:fixed;inset:0;z-index:1000;background:#000;display:flex;flex-direction:column}
+.scanwrap::after{content:"";position:absolute;left:50%;top:42%;width:62vmin;height:62vmin;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.85);border-radius:16px;pointer-events:none}
+.scanwrap video{flex:1;width:100%;object-fit:cover;min-height:0}
+.scanbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));color:#fff;background:rgba(0,0,0,.75);font-size:15px;position:relative;z-index:2}
 </style>
 </head>
 <body>
@@ -136,7 +143,7 @@ body.ny .card{border-color:#d4a64a;box-shadow:0 0 0 2px rgba(212,166,74,.28),0 8
 
   <div class="field">
     <label for="code">Select your code</label>
-    <input id="code" type="text" list="codes" placeholder="Enter code (e.g. 7301A)" autocomplete="off" autocapitalize="characters">
+    <div class="codewrap"><input id="code" type="text" list="codes" placeholder="Enter code (e.g. 7301A)" autocomplete="off" autocapitalize="characters"><button id="scanBtn" type="button" class="scanbtn" aria-label="Scan QR code">📷</button></div>
     <datalist id="codes"></datalist>
   </div>
 
@@ -198,6 +205,71 @@ document.getElementById('go').addEventListener('click',search);
 codeEl.addEventListener('keydown',function(e){ if(e.key==='Enter'){ search(); } });
 
 if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
+
+/* ---------- QR / barcode scanner ---------- */
+var scanEl=null, scanStream=null, scanTimer=null;
+function matchScanned(text){
+  var t=String(text||'').toUpperCase(), best=null;
+  Object.keys(INVENTORY).forEach(function(b){
+    var seen={};
+    INVENTORY[b].forEach(function(r){
+      var c=String(r[0]).toUpperCase(); if(seen[c]) return; seen[c]=1;
+      var re=new RegExp('(^|[^A-Z0-9])'+c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^A-Z0-9])');
+      if(re.test(t) && (!best || c.length>best.code.length || (c.length===best.code.length && b===carpetEl.value))) best={brand:b,code:c};
+    });
+  });
+  if(best){ INVENTORY[best.brand].some(function(r){ if(String(r[0]).toUpperCase()===best.code){ best.code=r[0]; return true; } }); }
+  return best;
+}
+function onScanned(text){
+  var m=matchScanned(text);
+  if(m){
+    carpetEl.value=m.brand; fillCodes(); codeEl.value=m.code; search();
+    out.scrollIntoView({behavior:'smooth',block:'start'});
+  } else {
+    codeEl.value=String(text).slice(0,40); searched=false;
+    out.innerHTML='<div class="msg">Scanned “'+esc(String(text).slice(0,60))+'” — no matching code found.</div>';
+  }
+}
+function closeScan(){
+  if(scanTimer){ clearInterval(scanTimer); scanTimer=null; }
+  if(scanStream){ scanStream.getTracks().forEach(function(t){ t.stop(); }); scanStream=null; }
+  if(scanEl){ scanEl.remove(); scanEl=null; }
+}
+async function openScan(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ alert('Camera is not available in this browser.'); return; }
+  scanEl=document.createElement('div'); scanEl.className='scanwrap';
+  scanEl.innerHTML='<video playsinline muted></video><div class="scanbar"><span>Point the camera at the QR code</span><button type="button" class="mini">Cancel</button></div>';
+  document.body.appendChild(scanEl);
+  scanEl.querySelector('button').addEventListener('click',closeScan);
+  var v=scanEl.querySelector('video');
+  try{ scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}); }
+  catch(e){ closeScan(); alert('Camera permission was denied, or no camera was found.'); return; }
+  v.srcObject=scanStream; try{ await v.play(); }catch(e){}
+  var det=null;
+  if('BarcodeDetector' in window){ try{ det=new BarcodeDetector({formats:['qr_code','code_128','code_39','ean_13']}); }catch(e){ det=null; } }
+  if(!det){
+    try{ await loadScript('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'); }
+    catch(e){ closeScan(); alert('Could not load the scanner. Please check your internet connection.'); return; }
+  }
+  var cv=document.createElement('canvas'), cx=cv.getContext('2d',{willReadFrequently:true}), busy=false;
+  scanTimer=setInterval(async function(){
+    if(busy||!scanEl||v.readyState<2) return;
+    busy=true;
+    try{
+      var text=null;
+      if(det){ var r=await det.detect(v); if(r.length) text=r[0].rawValue; }
+      else {
+        cv.width=v.videoWidth; cv.height=v.videoHeight; cx.drawImage(v,0,0);
+        var id=cx.getImageData(0,0,cv.width,cv.height), q=jsQR(id.data,id.width,id.height);
+        if(q) text=q.data;
+      }
+      if(text){ closeScan(); if(navigator.vibrate) navigator.vibrate(80); onScanned(text); }
+    }catch(e){}
+    busy=false;
+  },200);
+}
+document.getElementById('scanBtn').addEventListener('click',openScan);
 
 /* ---------- Low-stock alert ---------- */
 var LOW=(window.LOW_STOCK>0?window.LOW_STOCK:1), lowN=0;
